@@ -37,57 +37,223 @@
         return (window.productos || []).find((product) => product.id === numericId) || null;
     };
 
-    const getCart = () => read(KEYS.cart).filter((line) => {
-        return Number.isInteger(line.productId)
-            && Number.isInteger(line.quantity)
-            && line.quantity > 0
-            && getProduct(line.productId);
-    }).map((line) => ({
-        productId: line.productId,
-        quantity: Math.min(99, line.quantity)
-    }));
+        // CARRITO CON MYSQL
+    let carritoBD = [];
 
-    const setCart = (lines) => write(KEYS.cart, lines);
+    const solicitarCarrito = async (accion, datos = null) => {
+        const opciones = {
+            method: datos === null ? 'GET' : 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            credentials: 'same-origin',
+            cache: 'no-store'
+        };
 
-    const addToCart = (id, quantity = 1) => {
-        const product = getProduct(id);
-        const amount = Number(quantity);
-        if (!product || !Number.isInteger(amount) || amount < 1 || amount > 99) return false;
-        const cart = getCart();
-        const existing = cart.find((line) => line.productId === product.id);
-        if (existing) existing.quantity = Math.min(99, existing.quantity + amount);
-        else cart.push({ productId: product.id, quantity: amount });
-        return setCart(cart);
+        if (datos !== null) {
+            opciones.body = JSON.stringify(datos);
+        }
+
+        const respuesta = await fetch(
+            `php/carrito.php?accion=${accion}`,
+            opciones
+        );
+
+        if (respuesta.status === 401) {
+            if (accion !== 'listar') {
+                window.location.href = 'login.html';
+            }
+
+            return { ok: false, carrito: [] };
+        }
+
+        return await respuesta.json();
     };
 
-    const updateQuantity = (id, quantity) => {
-        const amount = Number(quantity);
-        if (!getProduct(id) || !Number.isInteger(amount) || amount < 1 || amount > 99) return false;
-        const cart = getCart();
-        const line = cart.find((item) => item.productId === Number(id));
-        if (!line) return false;
-        line.quantity = amount;
-        return setCart(cart);
+    const cargarCarrito = async () => {
+        try {
+            const resultado = await solicitarCarrito('listar');
+
+            carritoBD = resultado.ok
+                ? resultado.carrito
+                : [];
+
+            return carritoBD;
+
+        } catch (error) {
+            console.error(error);
+            return carritoBD;
+        }
     };
 
-    const removeFromCart = (id) => setCart(getCart().filter((line) => line.productId !== Number(id)));
-    const clearCart = () => setCart([]);
+    const getCart = () => carritoBD
+        .filter(linea => getProduct(linea.productId))
+        .map(linea => ({ ...linea }));
 
-    const getFavorites = () => [...new Set(read(KEYS.favorites)
-        .filter((id) => Number.isInteger(id) && getProduct(id)))];
+    const modificarCarrito = async (accion, datos = {}) => {
+        try {
+            const resultado = await solicitarCarrito(
+                accion,
+                datos
+            );
 
-    const toggleFavorite = (id) => {
-        const product = getProduct(id);
-        if (!product) return false;
-        const favorites = getFavorites();
-        const next = favorites.includes(product.id)
-            ? favorites.filter((favoriteId) => favoriteId !== product.id)
-            : [...favorites, product.id];
-        return write(KEYS.favorites, next);
+            if (!resultado.ok) {
+                if (resultado.mensaje) {
+                    alert(resultado.mensaje);
+                }
+                return false;
+            }
+
+            await cargarCarrito();
+
+            window.dispatchEvent(
+                new Event('tienda:actualizada')
+            );
+
+            return true;
+
+        } catch (error) {
+            console.error(error);
+            return false;
+        }
     };
 
-    const isFavorite = (id) => getFavorites().includes(Number(id));
-    const removeFavorite = (id) => write(KEYS.favorites, getFavorites().filter((favoriteId) => favoriteId !== Number(id)));
+    const addToCart = async (id, cantidad = 1) => {
+        return await modificarCarrito('agregar', {
+            id_producto: Number(id),
+            cantidad: Number(cantidad)
+        });
+    };
+
+    const updateQuantity = async (id, cantidad) => {
+        return await modificarCarrito('actualizar', {
+            id_producto: Number(id),
+            cantidad: Number(cantidad)
+        });
+    };
+
+    const removeFromCart = async (id) => {
+        return await modificarCarrito('eliminar', {
+            id_producto: Number(id)
+        });
+    };
+
+    const clearCart = async () => {
+        return await modificarCarrito('vaciar');
+    };
+
+    window.carritoListo = cargarCarrito();
+
+
+
+       // FAVORITOS CON MYSQL
+    let favoritosBD = [];
+
+    const solicitarFavoritos = async (accion, datos = null) => {
+        const opciones = {
+            method: datos === null ? 'GET' : 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            credentials: 'same-origin',
+            cache: 'no-store'
+        };
+
+        if (datos !== null) {
+            opciones.body = JSON.stringify(datos);
+        }
+
+        const respuesta = await fetch(
+            `php/favoritos.php?accion=${accion}`,
+            opciones
+        );
+
+        if (respuesta.status === 401) {
+            if (accion !== 'listar') {
+                window.location.href = 'login.html';
+            }
+            return { ok: false, favoritos: [] };
+        }
+
+        return await respuesta.json();
+    };
+
+    const cargarFavoritos = async () => {
+        try {
+            const resultado = await solicitarFavoritos('listar');
+
+            favoritosBD = resultado.ok
+                ? resultado.favoritos
+                : [];
+
+            return favoritosBD;
+
+        } catch (error) {
+            console.error(error);
+            favoritosBD = [];
+            return favoritosBD;
+        }
+    };
+
+    const getFavorites = () => [...favoritosBD];
+
+    const isFavorite = (id) =>
+        favoritosBD.includes(Number(id));
+
+    const toggleFavorite = async (id) => {
+        try {
+            const idProducto = Number(id);
+
+            const accion = isFavorite(idProducto)
+                ? 'eliminar'
+                : 'agregar';
+
+            const resultado = await solicitarFavoritos(
+                accion,
+                { id_producto: idProducto }
+            );
+
+            if (!resultado.ok) return false;
+
+            await cargarFavoritos();
+
+            window.dispatchEvent(
+                new Event('favoritos:actualizados')
+            );
+
+            return true;
+
+        } catch (error) {
+            console.error(error);
+            return false;
+        }
+    };
+
+    const removeFavorite = async (id) => {
+        try {
+            const resultado = await solicitarFavoritos(
+                'eliminar',
+                { id_producto: Number(id) }
+            );
+
+            if (!resultado.ok) return false;
+
+            await cargarFavoritos();
+
+            window.dispatchEvent(
+                new Event('favoritos:actualizados')
+            );
+
+            return true;
+
+        } catch (error) {
+            console.error(error);
+            return false;
+        }
+    };
+
+    window.favoritosListos = cargarFavoritos();
+
 
     const getOrders = () => read(KEYS.orders).filter((order) => {
         return order
@@ -157,7 +323,7 @@
 
     window.TiendaStorage = {
         getCart,
-        setCart,
+        
         addToCart,
         updateQuantity,
         removeFromCart,
@@ -172,7 +338,9 @@
         getProduct
     };
 
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
+    await window.productosListos;
+    await window.carritoListo;
         document.querySelectorAll('.header-actions a[aria-label="Carrito"]').forEach((link) => {
             link.href = 'carrito.html';
             link.classList.add('carrito-header-link');
@@ -209,12 +377,12 @@
             notify(event.detail?.message || 'Ocurrió un error al leer datos de demostración.', true);
         });
 
-        document.addEventListener('click', (event) => {
+        document.addEventListener('click', async (event) => {
             const favorite = event.target.closest('[data-toggle-favorite]');
             if (favorite) {
                 const productId = Number(favorite.dataset.productId);
-                if (!toggleFavorite(productId)) {
-                    notify('No se pudo actualizar favoritos en este navegador.', true);
+                if (!await toggleFavorite(productId)) {
+                    notify('No se pudieron actualizar los favoritos.', true);
                     return;
                 }
                 const active = isFavorite(productId);
@@ -238,11 +406,55 @@
                 notify('La cantidad debe ser un número entero entre 1 y 99.', true);
                 return;
             }
-            if (!addToCart(addButton.dataset.productId, quantity)) {
-                notify('No se pudo agregar el producto. Revisa el almacenamiento local del navegador.', true);
+            if (!await addToCart(addButton.dataset.productId, quantity)) {
+                notify('No se pudo agregar el producto al carrito.', true);
                 return;
             }
             notify('Producto agregado al carrito de demostración.');
         });
     });
 })();
+
+// VERIFICAR SESIÓN DEL USUARIO
+document.addEventListener('DOMContentLoaded', async () => {
+    try {
+        const respuesta = await fetch(
+            'php/usuarios.php?accion=sesion',
+            {
+                credentials: 'same-origin',
+                cache: 'no-store'
+            }
+        );
+
+        const resultado = await respuesta.json();
+
+        if (!resultado.ok || !resultado.autenticado) return;
+
+        const usuario = resultado.usuario;
+
+        const enlaceCuenta = document.querySelector(
+            '.header-actions a[aria-label="Mi cuenta"]'
+        );
+
+        if (enlaceCuenta) {
+            enlaceCuenta.href = 'perfil.html';
+            enlaceCuenta.title = `Mi cuenta: ${usuario.nombre}`;
+
+            const icono = enlaceCuenta.querySelector('i');
+
+            if (icono) {
+                icono.className = 'bi bi-person-check-fill';
+            }
+        }
+
+        // Evitar mostrar el login si ya existe una sesión
+        const pagina = window.location.pathname.split('/').pop();
+
+        if (pagina === 'login.html' || pagina === 'registro.html') {
+            window.location.replace('perfil.html');
+        }
+
+    } catch (error) {
+        console.error('Error al verificar la sesión:', error);
+    }
+});

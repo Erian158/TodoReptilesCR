@@ -1,6 +1,4 @@
 (() => {
-    const STORAGE_KEY = 'todoreptilescr_mascotas_demo';
-    const MAX_MASCOTAS = 30;
     const MAX_FOTO_BYTES = 3 * 1024 * 1024;
     const tiposValidos = new Set(['reptil', 'perro', 'gato', 'otro']);
     let mascotas = [];
@@ -13,43 +11,46 @@
         mensaje.classList.toggle('error', esError);
     };
 
-    const leerMascotas = () => {
-        try {
-            const contenido = localStorage.getItem(STORAGE_KEY);
-            if (!contenido) return [];
-            const datos = JSON.parse(contenido);
-            if (!Array.isArray(datos)) throw new Error('El formato almacenado no es válido.');
-            return datos.filter((item) => item
-                && typeof item.id === 'string'
-                && typeof item.nombre === 'string'
-                && item.nombre.length <= 50
-                && tiposValidos.has(item.tipo)
-                && typeof item.especie === 'string'
-                && item.especie.length <= 60
-                && typeof item.edad === 'string'
-                && item.edad.length <= 30
-                && typeof item.observaciones === 'string'
-                && item.observaciones.length <= 500
-            ).slice(0, MAX_MASCOTAS);
-        } catch (error) {
-            console.error('No se pudieron leer las mascotas locales:', error);
-            mostrarMensaje('No se pudieron leer los datos locales de mascotas. Revisa el almacenamiento de este navegador.', true);
-            return [];
+    const solicitarMascotas = async (accion, datos = null) => {
+        const opciones = {
+            method: datos === null ? 'GET' : 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            credentials: 'same-origin',
+            cache: 'no-store'
+        };
+
+        if (datos !== null) {
+            opciones.body = JSON.stringify(datos);
         }
+
+        const respuesta = await fetch(
+            `php/mascotas.php?accion=${accion}`,
+            opciones
+        );
+
+        if (respuesta.status === 401) {
+            window.location.replace('login.html');
+            throw new Error('Debes iniciar sesión.');
+        }
+
+        const resultado = await respuesta.json();
+
+        if (!resultado.ok) {
+            throw new Error(resultado.mensaje);
+        }
+
+        return resultado;
     };
 
-    const guardarMascotas = () => {
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(mascotas));
-            window.dispatchEvent(new Event('mascotas:actualizadas'));
-            return true;
-        } catch (error) {
-            console.error('No se pudieron guardar las mascotas locales:', error);
-            mascotas = leerMascotas();
-            mostrarMensaje('No se pudieron guardar los datos. Revisa el espacio disponible y los permisos del navegador.', true);
-            return false;
-        }
+    const leerMascotas = async () => {
+        const resultado = await solicitarMascotas('listar');
+        mascotas = resultado.mascotas;
+        return mascotas;
     };
+
+
 
     const crearElemento = (etiqueta, clase, texto) => {
         const elemento = document.createElement(etiqueta);
@@ -205,16 +206,32 @@
         document.getElementById('formulario-mascota').scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
-    const eliminarMascota = (id) => {
-        const mascota = mascotas.find((item) => item.id === id);
-        if (!mascota || !window.confirm(`¿Eliminar el perfil local de ${mascota.nombre}?`)) return;
-        mascotas = mascotas.filter((item) => item.id !== id);
-        if (guardarMascotas()) {
+    const eliminarMascota = async (id) => {
+        const mascota = mascotas.find(item => item.id === id);
+
+        if (!mascota || !window.confirm(
+            `¿Eliminar el perfil de ${mascota.nombre}?`
+        )) return;
+
+        try {
+            const resultado = await solicitarMascotas('eliminar', {
+                id: id
+            });
+
+            await leerMascotas();
+
+            limpiarFormulario();
             renderizarMascotas();
             renderizarSelectorRecomendaciones();
-            mostrarMensaje(`${mascota.nombre} se eliminó de este navegador.`);
+
+            mostrarMensaje(resultado.mensaje);
+
+        } catch (error) {
+            mostrarMensaje(error.message, true);
         }
     };
+
+
 
     const validarFoto = (archivo) => {
         const error = document.getElementById('mascota-foto-error');
@@ -256,7 +273,7 @@
             mostrarMensaje('');
         });
 
-        formulario.addEventListener('submit', (evento) => {
+        formulario.addEventListener('submit', async (evento) => {
             evento.preventDefault();
             const nombre = document.getElementById('mascota-nombre');
             const tipo = document.getElementById('mascota-tipo');
@@ -286,43 +303,56 @@
 
             const id = document.getElementById('mascota-id').value;
             const actualizada = {
-                id: id || (window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`),
-                nombre: nombre.value.trim().slice(0, 50),
+                id: id,
+                nombre: nombre.value.trim(),
                 tipo: tipo.value,
-                especie: especie.value.trim().slice(0, 60),
-                edad: edad.value.trim().slice(0, 30),
-                observaciones: observaciones.value.trim().slice(0, 500)
+                especie: especie.value.trim(),
+                edad: edad.value.trim(),
+                habitat: '',
+                observaciones: observaciones.value.trim()
             };
 
-            if (id) {
-                mascotas = mascotas.map((mascota) => mascota.id === id ? actualizada : mascota);
-            } else {
-                if (mascotas.length >= MAX_MASCOTAS) {
-                    mostrarMensaje(`Puedes guardar hasta ${MAX_MASCOTAS} perfiles de mascota en este navegador.`, true);
-                    return;
-                }
-                mascotas.push(actualizada);
-            }
+            const boton = formulario.querySelector('[type="submit"]');
+            boton.disabled = true;
 
-            if (guardarMascotas()) {
+            try {
+                const resultado = await solicitarMascotas(
+                    id ? 'actualizar' : 'crear',
+                    actualizada
+                );
+
+                await leerMascotas();
+
                 limpiarFormulario();
                 renderizarMascotas();
                 renderizarSelectorRecomendaciones();
-                mostrarMensaje(id ? 'Cambios guardados localmente en este navegador.' : 'Mascota agregada localmente en este navegador.');
+
+                mostrarMensaje(resultado.mensaje);
+
+            } catch (error) {
+                mostrarMensaje(error.message, true);
+            } finally {
+                boton.disabled = false;
             }
         });
 
         document.getElementById('recomendaciones-mascota')?.addEventListener('change', renderizarRecomendaciones);
     };
 
-    mascotas = leerMascotas();
-    window.mascotasDemo = {
-        obtenerTodas: () => leerMascotas()
-    };
+        document.addEventListener('DOMContentLoaded', async () => {
 
-    document.addEventListener('DOMContentLoaded', () => {
-        renderizarMascotas();
-        renderizarSelectorRecomendaciones();
-        configurarFormulario();
+        if (!document.getElementById('mascota-form')) return;
+
+        try {
+            await window.productosListos;
+            await leerMascotas();
+
+            renderizarMascotas();
+            renderizarSelectorRecomendaciones();
+            configurarFormulario();
+
+        } catch (error) {
+            mostrarMensaje(error.message, true);
+        }
     });
 })();

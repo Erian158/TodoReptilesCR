@@ -37,7 +37,9 @@ const pintarProductosRelacionados = (productoActual) => {
   `).join('');
 };
 
-const renderizarDetalle = () => {
+const renderizarDetalle = async () => {
+  await window.productosListos;
+  await window.favoritosListos;
   const contenedor = document.getElementById('producto-detalle');
   if (!contenedor) return;
 

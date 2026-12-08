@@ -48,9 +48,9 @@
             remove.className = 'favorito-quitar';
             remove.type = 'button';
             remove.textContent = 'Quitar de favoritos';
-            remove.addEventListener('click', () => {
-                if (!window.TiendaStorage.removeFavorite(product.id)) {
-                    document.getElementById('favoritos-mensaje').textContent = 'No se pudieron actualizar los favoritos locales.';
+            remove.addEventListener('click', async () => {
+                if (!(await window.TiendaStorage.removeFavorite(product.id))) {
+                    document.getElementById('favoritos-mensaje').textContent = 'No se pudieron actualizar los favoritos.';
                 }
             });
             actions.append(details, add, remove);
@@ -60,9 +60,13 @@
         });
     };
 
-    document.addEventListener('DOMContentLoaded', () => {
-        render();
-        window.addEventListener('tienda:actualizada', render);
-        window.addEventListener('favoritos:actualizados', render);
-    });
+    document.addEventListener('DOMContentLoaded', async () => {
+    await window.productosListos;
+    await window.favoritosListos;
+
+    render();
+
+    window.addEventListener('tienda:actualizada', render);
+    window.addEventListener('favoritos:actualizados', render);
+});
 })();

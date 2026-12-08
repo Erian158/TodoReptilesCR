@@ -12,8 +12,9 @@
 
 /*logo y nombre de la marca*/
 .brand img {
-    width: 120px;
+    width: 85px;
     height: auto;
+    flex-shrink: 0;
 }
 
 .header-content {
@@ -34,8 +35,14 @@
 }
 
 .brand {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
     text-decoration: none;
+    white-space: nowrap;
 }
+
 
 /*Barra de busqueda*/
 .header-search {

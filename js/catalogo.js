@@ -168,7 +168,9 @@ const limpiarFiltros = () => {
   aplicarFiltros();
 };
 
-const inicializarCatalogo = () => {
+const inicializarCatalogo = async () => {
+  await window.productosListos;
+  await window.favoritosListos;
   if (!window.productos || !window.productos.length) return;
 
   llenarCategorias();
